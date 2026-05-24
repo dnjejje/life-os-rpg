@@ -1,0 +1,34 @@
+{
+  "name": "Life OS RPG",
+  "short_name": "Life OS",
+  "description": "A premium RPG-inspired productivity and life management operating system.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#090611",
+  "theme_color": "#9f6bff",
+  "categories": ["productivity", "health", "lifestyle"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Daily Command",
+      "short_name": "Today",
+      "url": "/?view=command",
+      "description": "Open today's quests and habits"
+    },
+    {
+      "name": "Quick Journal",
+      "short_name": "Journal",
+      "url": "/?view=journal",
+      "description": "Write a reflection or plan"
+    }
+  ]
+}

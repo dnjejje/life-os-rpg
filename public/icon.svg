@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Life OS icon">
+  <defs>
+    <linearGradient id="g" x1="96" x2="416" y1="64" y2="448" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#36d7ff"/>
+      <stop offset=".48" stop-color="#9f6bff"/>
+      <stop offset="1" stop-color="#f5c76b"/>
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="16" result="blur"/>
+      <feColorMatrix in="blur" type="matrix" values="0 0 0 0 0.45 0 0 0 0 0.25 0 0 0 0 1 0 0 0 .55 0"/>
+      <feBlend in2="SourceGraphic" mode="screen"/>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#090611"/>
+  <path d="M256 68 405 154v204L256 444 107 358V154L256 68Z" fill="url(#g)" opacity=".26" filter="url(#glow)"/>
+  <path d="M256 92 384 166v180L256 420 128 346V166L256 92Z" fill="none" stroke="url(#g)" stroke-width="22" stroke-linejoin="round"/>
+  <path d="M256 158 326 199v96l-70 41-70-41v-96l70-41Z" fill="#0f1020" stroke="url(#g)" stroke-width="16" stroke-linejoin="round"/>
+  <path d="M256 196v102M210 222l46 26 46-26" fill="none" stroke="#f8f5ff" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
