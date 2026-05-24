@@ -21,6 +21,10 @@ npm -v
 4. Open `SQL Editor`.
 5. Open this local file: `supabase/migrations/001_life_os_schema.sql`.
 6. Copy the full SQL into Supabase and press `Run`.
+7. Open `supabase/migrations/002_language_difficulty_objectives.sql`.
+8. Copy the full SQL into Supabase and press `Run` again.
+
+Run the files in that order. The second file is also safe to run later if you already created the database before language selection and automatic difficulty XP were added.
 
 Then get your keys:
 

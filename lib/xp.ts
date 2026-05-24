@@ -1,4 +1,4 @@
-import type { Difficulty } from "@/lib/types";
+import type { AppLanguage, Difficulty, GoalPeriod } from "@/lib/types";
 
 export const difficultyRewards: Record<Difficulty, { label: string; xp: number; tone: string; description: string }> = {
   trivial: {
@@ -26,6 +26,86 @@ export const difficultyRewards: Record<Difficulty, { label: string; xp: number; 
     description: "Deep work, courage, or major discipline."
   }
 };
+
+export const difficultyText: Record<AppLanguage, Record<Difficulty, { label: string; description: string }>> = {
+  fr: {
+    trivial: {
+      label: "Simple",
+      description: "Petite action. Parfait pour l'entretien quotidien."
+    },
+    standard: {
+      label: "Normal",
+      description: "Objectif classique avec un effort clair."
+    },
+    demanding: {
+      label: "Exigeant",
+      description: "Effort important avec un vrai impact."
+    },
+    heroic: {
+      label: "Heroique",
+      description: "Travail profond, courage ou discipline majeure."
+    }
+  },
+  en: {
+    trivial: {
+      label: "Simple",
+      description: "Small win. Best for quick maintenance."
+    },
+    standard: {
+      label: "Standard",
+      description: "Normal daily objective."
+    },
+    demanding: {
+      label: "Demanding",
+      description: "Meaningful effort with clear impact."
+    },
+    heroic: {
+      label: "Heroic",
+      description: "Deep work, courage, or major discipline."
+    }
+  },
+  es: {
+    trivial: {
+      label: "Simple",
+      description: "Accion pequena. Ideal para mantenimiento diario."
+    },
+    standard: {
+      label: "Normal",
+      description: "Objetivo diario clasico."
+    },
+    demanding: {
+      label: "Exigente",
+      description: "Esfuerzo importante con impacto claro."
+    },
+    heroic: {
+      label: "Heroico",
+      description: "Trabajo profundo, valor o gran disciplina."
+    }
+  }
+};
+
+export function getDifficultyReward(difficulty: Difficulty, language: AppLanguage = "en") {
+  return {
+    ...difficultyRewards[difficulty],
+    ...difficultyText[language][difficulty]
+  };
+}
+
+export function habitXpForDifficulty(difficulty: Difficulty) {
+  return Math.round(difficultyRewards[difficulty].xp * 0.62);
+}
+
+export function goalXpForDifficulty(difficulty: Difficulty, period: GoalPeriod) {
+  const multiplier = period === "monthly" ? 5.2 : 2.1;
+  return Math.round(difficultyRewards[difficulty].xp * multiplier);
+}
+
+export function penaltyForDifficulty(difficulty: Difficulty) {
+  if (difficulty === "heroic") return 12;
+  if (difficulty === "demanding") return 8;
+  if (difficulty === "standard") return 5;
+  return 2;
+}
 
 export function totalXpRequiredForLevel(level: number) {
   if (level <= 1) return 0;

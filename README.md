@@ -7,13 +7,14 @@ A modern full-stack productivity and life management application where real self
 - Next.js App Router, React, TypeScript, Tailwind CSS
 - Supabase Auth, PostgreSQL, row-level security, and cloud sync
 - PWA manifest, service worker, install support, cached offline reads
-- Daily quests with difficulty-based XP
+- Daily objectives with difficulty-based automatic XP
 - Habit tracker with streaks, reminders, custom schedules, and light penalties
-- Weekly and monthly goals with XP rewards
+- Weekly and monthly goals with difficulty-based automatic XP rewards
 - Server-guarded XP, levels, level history, achievements, and discipline score
 - Statistics dashboards with charts, heatmap, XP history, and completion rates
 - Profile customization, public profiles, friends, leaderboards, guilds
-- Journal, morning planning, notes, templates, import/export
+- Morning planning through daily objectives, templates, import/export
+- Site language selector for French, English, and Spanish
 - Five instant themes: Premium Minimal, Luxury Dark, Solo Leveling, Discipline Mode, Dopamine Clean
 - Local notifications, Web Push subscription storage, and scheduled push route
 
@@ -40,7 +41,12 @@ The app needs Supabase variables in `.env.local` before sign-in and syncing work
 
 ## Database
 
-Run the migration in `supabase/migrations/001_life_os_schema.sql` inside the Supabase SQL editor. It creates the tables, policies, triggers, and RPC functions used by the app.
+Run the migrations inside the Supabase SQL editor, in order:
+
+1. `supabase/migrations/001_life_os_schema.sql`
+2. `supabase/migrations/002_language_difficulty_objectives.sql`
+
+The second migration is safe for existing installs and updates the app to language selection, difficulty-based automatic XP, and daily objectives.
 
 ## Verification
 

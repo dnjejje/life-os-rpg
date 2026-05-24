@@ -5,6 +5,7 @@ export type ThemeId =
   | "discipline"
   | "dopamine_clean";
 
+export type AppLanguage = "fr" | "en" | "es";
 export type Difficulty = "trivial" | "standard" | "demanding" | "heroic";
 export type TaskStatus = "active" | "completed" | "archived";
 export type GoalPeriod = "weekly" | "monthly";
@@ -15,7 +16,7 @@ export type WidgetKey =
   | "habit_matrix"
   | "discipline_score"
   | "weekly_chart"
-  | "journal_prompt"
+  | "daily_objectives"
   | "social_rank";
 
 export type RecurrenceRule = {
@@ -40,6 +41,7 @@ export type Profile = {
   avatar_url: string | null;
   bio: string | null;
   theme: ThemeId;
+  language: AppLanguage;
   level: number;
   total_xp: number;
   discipline_score: number;
@@ -95,6 +97,7 @@ export type Habit = {
   description: string | null;
   category_id: string | null;
   schedule: RecurrenceRule;
+  difficulty: Difficulty;
   reminder_times: string[];
   target_count: number;
   base_xp: number;
@@ -127,6 +130,7 @@ export type Goal = {
   title: string;
   description: string | null;
   period: GoalPeriod;
+  difficulty: Difficulty;
   starts_on: string;
   ends_on: string;
   target_value: number;
@@ -135,19 +139,6 @@ export type Goal = {
   is_pinned: boolean;
   completed_at: string | null;
   archived_at: string | null;
-  created_at: string;
-  updated_at: string;
-};
-
-export type JournalEntry = {
-  id: string;
-  user_id: string;
-  entry_date: string;
-  morning_plan: string | null;
-  reflection: string | null;
-  notes: string | null;
-  mood: number | null;
-  focus_score: number | null;
   created_at: string;
   updated_at: string;
 };
@@ -274,7 +265,6 @@ export type LifeData = {
   habits: Habit[];
   habitLogs: HabitLog[];
   goals: Goal[];
-  journalEntries: JournalEntry[];
   xpEvents: XpEvent[];
   levelHistory: LevelHistory[];
   achievements: UserAchievement[];
@@ -303,10 +293,9 @@ export type UpsertHabitInput = {
   description?: string | null;
   category_id?: string | null;
   schedule: RecurrenceRule;
+  difficulty: Difficulty;
   reminder_times?: string[];
   target_count?: number;
-  base_xp?: number;
-  penalty_xp?: number;
   is_important?: boolean;
   streak_rule?: {
     graceDays: number;

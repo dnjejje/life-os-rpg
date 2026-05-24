@@ -19,7 +19,6 @@ import {
   ArrowDown,
   ArrowUp,
   Bell,
-  BookOpen,
   CalendarClock,
   Check,
   ChevronRight,
@@ -48,9 +47,11 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { eachDayOfInterval, format, subDays } from "date-fns";
 import { AuthProvider, useAuth } from "@/contexts/AuthProvider";
 import { LifeDataProvider, useLifeData } from "@/contexts/LifeDataProvider";
+import { languages, normalizeLanguage, uiCopy } from "@/lib/i18n";
 import { humanReminderSchedule } from "@/lib/reminders";
 import { themes } from "@/lib/theme";
 import type {
+  AppLanguage,
   Difficulty,
   GoalPeriod,
   Habit,
@@ -60,18 +61,25 @@ import type {
   UpsertHabitInput,
 } from "@/lib/types";
 import { cn, prettyDate, prettyDateTime, todayKey } from "@/lib/utils";
-import { difficultyRewards, disciplineLabel, getLevelProgress, habitBonusForStreak } from "@/lib/xp";
+import {
+  difficultyRewards,
+  disciplineLabel,
+  getDifficultyReward,
+  getLevelProgress,
+  goalXpForDifficulty,
+  habitBonusForStreak,
+  habitXpForDifficulty
+} from "@/lib/xp";
 
-type ViewId = "command" | "quests" | "habits" | "stats" | "journal" | "social" | "settings";
+type ViewId = "command" | "quests" | "habits" | "stats" | "social" | "settings";
 
-const navItems: Array<{ id: ViewId; label: string; icon: typeof LayoutDashboard }> = [
-  { id: "command", label: "Command", icon: LayoutDashboard },
-  { id: "quests", label: "Quests", icon: Swords },
-  { id: "habits", label: "Habits", icon: Flame },
-  { id: "stats", label: "Stats", icon: Gauge },
-  { id: "journal", label: "Journal", icon: BookOpen },
-  { id: "social", label: "Social", icon: Users },
-  { id: "settings", label: "Settings", icon: Settings }
+const navItems: Array<{ id: ViewId; icon: typeof LayoutDashboard }> = [
+  { id: "command", icon: LayoutDashboard },
+  { id: "quests", icon: Swords },
+  { id: "habits", icon: Flame },
+  { id: "stats", icon: Gauge },
+  { id: "social", icon: Users },
+  { id: "settings", icon: Settings }
 ];
 
 const recurrenceOptions: RecurrenceRule[] = [
@@ -80,6 +88,15 @@ const recurrenceOptions: RecurrenceRule[] = [
   { frequency: "weekly", days: [1, 3, 5] },
   { frequency: "custom", days: [1, 2, 3, 4, 5] }
 ];
+
+function useAppLanguage(): AppLanguage {
+  const data = useLifeData();
+  return normalizeLanguage(data.profile?.language);
+}
+
+function useCopy() {
+  return uiCopy[useAppLanguage()];
+}
 
 function Button({
   className,
@@ -431,6 +448,7 @@ function AuthScreen() {
 function AppShell() {
   const { signOut } = useAuth();
   const data = useLifeData();
+  const copy = useCopy();
   const [activeView, setActiveView] = useState<ViewId>(() => {
     if (typeof window === "undefined") return "command";
     const param = new URLSearchParams(window.location.search).get("view") as ViewId | null;
@@ -456,7 +474,7 @@ function AppShell() {
             </div>
             <div className="hidden min-w-0 lg:block">
               <p className="truncate text-sm font-semibold">{data.profile?.display_name || data.profile?.username}</p>
-              <p className="text-xs text-[var(--muted)]">Level {progress.level}</p>
+              <p className="text-xs text-[var(--muted)]">{copy.common.level} {progress.level}</p>
             </div>
           </div>
           <nav className="grid gap-1">
@@ -470,14 +488,14 @@ function AppShell() {
                 )}
               >
                 <item.icon className="h-5 w-5" />
-                <span className="hidden lg:inline">{item.label}</span>
+                <span className="hidden lg:inline">{copy.nav[item.id]}</span>
               </button>
             ))}
           </nav>
           <div className="mt-auto">
             <Button variant="ghost" className="w-full justify-center lg:justify-start" onClick={signOut}>
               <LogOut className="h-4 w-4" />
-              <span className="hidden lg:inline">Sign out</span>
+              <span className="hidden lg:inline">{copy.common.signOut}</span>
             </Button>
           </div>
         </aside>
@@ -496,7 +514,6 @@ function AppShell() {
               {activeView === "quests" && <QuestsView />}
               {activeView === "habits" && <HabitsView />}
               {activeView === "stats" && <StatsView />}
-              {activeView === "journal" && <JournalView />}
               {activeView === "social" && <SocialView />}
               {activeView === "settings" && <SettingsView />}
             </motion.div>
@@ -504,7 +521,7 @@ function AppShell() {
         </section>
       </div>
 
-      <nav className="glass fixed inset-x-3 bottom-3 z-40 grid h-[var(--nav-height)] grid-cols-7 rounded-[24px] p-2 md:hidden">
+      <nav className="glass fixed inset-x-3 bottom-3 z-40 grid h-[var(--nav-height)] grid-cols-6 rounded-[24px] p-2 md:hidden">
         {navItems.map((item) => (
           <button
             key={item.id}
@@ -513,10 +530,10 @@ function AppShell() {
               "grid place-items-center rounded-[16px] text-[var(--muted)] transition",
               activeView === item.id && "bg-[var(--accent)] text-white shadow-glow"
             )}
-            aria-label={item.label}
+            aria-label={copy.nav[item.id]}
           >
             <item.icon className="h-5 w-5" />
-            <span className="mt-1 text-[10px] font-semibold">{item.label.slice(0, 5)}</span>
+            <span className="mt-1 text-[10px] font-semibold">{copy.nav[item.id].slice(0, 5)}</span>
           </button>
         ))}
       </nav>
@@ -545,8 +562,9 @@ function AppShell() {
 
 function TopBar({ activeView }: { activeView: ViewId }) {
   const data = useLifeData();
+  const copy = useCopy();
   const progress = getLevelProgress(data.profile?.total_xp || 0);
-  const title = navItems.find((item) => item.id === activeView)?.label || "Command";
+  const title = copy.nav[activeView] || copy.nav.command;
 
   return (
     <header className="mb-4 grid gap-3 md:grid-cols-[1fr_auto] md:items-center">
@@ -561,8 +579,8 @@ function TopBar({ activeView }: { activeView: ViewId }) {
               <Trophy className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-sm font-semibold">Level {progress.level}</p>
-              <p className="text-xs text-[var(--muted)]">{progress.remaining} XP to next level</p>
+              <p className="text-sm font-semibold">{copy.common.level} {progress.level}</p>
+              <p className="text-xs text-[var(--muted)]">{progress.remaining} XP</p>
             </div>
           </div>
           <div className="rounded-[14px] bg-[var(--surface-muted)] px-3 py-2 text-right">
@@ -584,6 +602,8 @@ function TopBar({ activeView }: { activeView: ViewId }) {
 
 function CommandView({ setActiveView }: { setActiveView: (view: ViewId) => void }) {
   const data = useLifeData();
+  const copy = useCopy();
+  const [taskEditor, setTaskEditor] = useState<QuestTask | null | "new">(null);
   const today = todayKey();
   const tasksToday = data.tasks.filter((task) => task.status === "active" && isScheduledToday(task.recurrence_rule));
   const habitsToday = data.habits.filter((habit) => isScheduledToday(habit.schedule));
@@ -596,29 +616,29 @@ function CommandView({ setActiveView }: { setActiveView: (view: ViewId) => void 
     <div className="grid gap-4 xl:grid-cols-[1.35fr_0.65fr]">
       <section className="grid gap-4">
         <Panel
-          eyebrow="Daily command"
-          title="Today's progression loop"
+          eyebrow={copy.common.dailyCommand}
+          title={copy.common.progressionLoop}
           action={
-            <Button size="sm" onClick={() => setActiveView("quests")}>
+            <Button size="sm" onClick={() => setTaskEditor("new")}>
               <Plus className="h-4 w-4" />
-              Quest
+              {copy.common.createObjective}
             </Button>
           }
         >
           <div className="grid gap-3 sm:grid-cols-3">
-            <Metric icon={Swords} label="Quests" value={`${completedTasks.length}/${tasksToday.length}`} />
-            <Metric icon={Flame} label="Habits" value={`${completedHabits.length}/${habitsToday.length}`} />
-            <Metric icon={Zap} label="XP today" value={dailyXp.toString()} />
+            <Metric icon={Swords} label={copy.common.todayObjectives} value={`${completedTasks.length}/${tasksToday.length}`} />
+            <Metric icon={Flame} label={copy.common.habits} value={`${completedHabits.length}/${habitsToday.length}`} />
+            <Metric icon={Zap} label={copy.common.xpToday} value={dailyXp.toString()} />
           </div>
           <div className="mt-5 grid gap-3">
             {tasksToday.length === 0 && habitsToday.length === 0 ? (
               <EmptyState
                 icon={Sparkles}
-                title="Your system is empty. Create your own quests and habits to begin."
+                title={copy.common.noSystem}
                 action={
                   <div className="flex flex-wrap justify-center gap-2">
-                    <Button size="sm" onClick={() => setActiveView("quests")}>Create quest</Button>
-                    <Button size="sm" variant="secondary" onClick={() => setActiveView("habits")}>Create habit</Button>
+                    <Button size="sm" onClick={() => setTaskEditor("new")}>{copy.common.createObjective}</Button>
+                    <Button size="sm" variant="secondary" onClick={() => setActiveView("habits")}>{copy.common.habits}</Button>
                   </div>
                 }
               />
@@ -635,13 +655,13 @@ function CommandView({ setActiveView }: { setActiveView: (view: ViewId) => void 
           </div>
         </Panel>
 
-        <Panel title="Pinned goals" action={<Button size="sm" variant="secondary" onClick={() => setActiveView("quests")}>Manage</Button>}>
+        <Panel title={copy.common.pinnedGoals} action={<Button size="sm" variant="secondary" onClick={() => setActiveView("quests")}>{copy.common.manage}</Button>}>
           <div className="grid gap-3 md:grid-cols-3">
             {pinnedGoals.length ? (
               pinnedGoals.map((goal) => <GoalCard key={goal.id} goal={goal} compact />)
             ) : (
               <div className="md:col-span-3">
-                <EmptyState icon={Shield} title="Pin a weekly or monthly goal to keep it in your command view." />
+                <EmptyState icon={Shield} title={copy.common.noPinnedGoals} />
               </div>
             )}
           </div>
@@ -650,7 +670,7 @@ function CommandView({ setActiveView }: { setActiveView: (view: ViewId) => void 
 
       <section className="grid gap-4">
         <LevelCard />
-        <Panel title="Recent XP">
+        <Panel title={copy.common.recentXp}>
           <div className="grid gap-2">
             {data.xpEvents.slice(0, 6).map((event) => (
               <div key={event.id} className="flex items-center justify-between rounded-[16px] bg-[var(--surface-muted)] p-3">
@@ -664,10 +684,11 @@ function CommandView({ setActiveView }: { setActiveView: (view: ViewId) => void 
                 </p>
               </div>
             ))}
-            {!data.xpEvents.length && <EmptyState icon={Zap} title="XP events will appear here after real completions." />}
+            {!data.xpEvents.length && <EmptyState icon={Zap} title={copy.common.noXp} />}
           </div>
         </Panel>
       </section>
+      <TaskModal open={taskEditor !== null} task={taskEditor === "new" ? null : taskEditor} onClose={() => setTaskEditor(null)} />
     </div>
   );
 }
@@ -684,19 +705,20 @@ function Metric({ icon: Icon, label, value }: { icon: typeof Swords; label: stri
 
 function LevelCard() {
   const data = useLifeData();
+  const copy = useCopy();
   const progress = getLevelProgress(data.profile?.total_xp || 0);
   return (
-    <Panel title="Progression core">
+    <Panel title={copy.common.progressionCore}>
       <div className="relative overflow-hidden rounded-[22px] border border-[var(--line)] bg-[var(--surface-muted)] p-5">
         <div className="absolute right-5 top-5 h-24 w-24 rounded-full bg-[var(--accent)] opacity-20 blur-3xl" />
         <div className="relative z-10">
-          <p className="text-sm text-[var(--muted)]">Total XP</p>
+          <p className="text-sm text-[var(--muted)]">{copy.common.totalXp}</p>
           <p className="mt-1 text-4xl font-semibold">{data.profile?.total_xp || 0}</p>
           <div className="mt-5 h-3 overflow-hidden rounded-full bg-[var(--surface-strong)]">
             <div className="h-full rounded-full bg-gradient-to-r from-[var(--accent)] to-[var(--accent-2)]" style={{ width: `${progress.percent}%` }} />
           </div>
           <p className="mt-3 text-sm text-[var(--muted)]">
-            {progress.currentLevelXp}/{progress.xpNeeded} XP inside level {progress.level}
+            {progress.currentLevelXp}/{progress.xpNeeded} {copy.common.insideLevel} {progress.level}
           </p>
         </div>
       </div>
@@ -706,8 +728,9 @@ function LevelCard() {
 
 function CompactTask({ task }: { task: QuestTask }) {
   const data = useLifeData();
+  const language = useAppLanguage();
   const done = taskDoneToday(task, data.taskLogs);
-  const reward = difficultyRewards[task.difficulty];
+  const reward = getDifficultyReward(task.difficulty, language);
   return (
     <div className="flex items-center gap-3 rounded-[18px] border border-[var(--line)] bg-[var(--surface-muted)] p-3">
       <Button size="icon" variant={done ? "secondary" : "primary"} disabled={done} onClick={() => data.completeTask(task.id)}>
@@ -715,7 +738,7 @@ function CompactTask({ task }: { task: QuestTask }) {
       </Button>
       <div className="min-w-0 flex-1">
         <p className={cn("truncate text-sm font-semibold", done && "text-[var(--muted)] line-through")}>{task.title}</p>
-        <p className="text-xs text-[var(--muted)]">{reward.label} · {reward.xp} XP · {prettyDate(task.deadline_at)}</p>
+        <p className="text-xs text-[var(--muted)]">{reward.label} - {reward.xp} XP - {prettyDate(task.deadline_at)}</p>
       </div>
     </div>
   );
@@ -724,6 +747,7 @@ function CompactTask({ task }: { task: QuestTask }) {
 function CompactHabit({ habit }: { habit: Habit }) {
   const data = useLifeData();
   const done = habitDoneToday(habit, data.habitLogs);
+  const nextXp = habitXpForDifficulty(habit.difficulty || "standard") + habitBonusForStreak(habit.current_streak + 1);
   return (
     <div className="flex items-center gap-3 rounded-[18px] border border-[var(--line)] bg-[var(--surface-muted)] p-3">
       <Button size="icon" variant={done ? "secondary" : "primary"} disabled={done} onClick={() => data.completeHabit(habit.id)}>
@@ -731,7 +755,7 @@ function CompactHabit({ habit }: { habit: Habit }) {
       </Button>
       <div className="min-w-0 flex-1">
         <p className={cn("truncate text-sm font-semibold", done && "text-[var(--muted)] line-through")}>{habit.title}</p>
-        <p className="text-xs text-[var(--muted)]">{habit.current_streak} streak · {habit.base_xp + habitBonusForStreak(habit.current_streak + 1)} XP next</p>
+        <p className="text-xs text-[var(--muted)]">{habit.current_streak} streak - {nextXp} XP next</p>
       </div>
     </div>
   );
@@ -739,6 +763,8 @@ function CompactHabit({ habit }: { habit: Habit }) {
 
 function QuestsView() {
   const data = useLifeData();
+  const copy = useCopy();
+  const language = useAppLanguage();
   const [taskEditor, setTaskEditor] = useState<QuestTask | null | "new">(null);
   const [goalEditor, setGoalEditor] = useState<GoalPeriod | null>(null);
   const activeTasks = data.tasks.filter((task) => task.status === "active");
@@ -746,11 +772,11 @@ function QuestsView() {
   return (
     <div className="grid gap-4 xl:grid-cols-[1fr_380px]">
       <Panel
-        title="Daily quests"
+        title={copy.common.todayObjectives}
         action={
           <Button size="sm" onClick={() => setTaskEditor("new")}>
             <Plus className="h-4 w-4" />
-            New
+            {copy.common.new}
           </Button>
         }
       >
@@ -758,29 +784,29 @@ function QuestsView() {
           {activeTasks.length ? (
             activeTasks.map((task) => <TaskCard key={task.id} task={task} onEdit={() => setTaskEditor(task)} />)
           ) : (
-            <EmptyState icon={Swords} title="Create your own first quest. Difficulty controls the XP reward." />
+            <EmptyState icon={Swords} title={copy.common.noExactXp} />
           )}
         </div>
       </Panel>
 
       <section className="grid gap-4">
         <Panel
-          title="Goals"
+          title={copy.common.goals}
           action={
             <div className="flex gap-2">
-              <Button size="sm" variant="secondary" onClick={() => setGoalEditor("weekly")}>Weekly</Button>
-              <Button size="sm" onClick={() => setGoalEditor("monthly")}>Monthly</Button>
+              <Button size="sm" variant="secondary" onClick={() => setGoalEditor("weekly")}>{copy.common.weeklyPeriod}</Button>
+              <Button size="sm" onClick={() => setGoalEditor("monthly")}>{copy.common.monthly}</Button>
             </div>
           }
         >
           <div className="grid gap-3">
-            {data.goals.length ? data.goals.map((goal) => <GoalCard key={goal.id} goal={goal} />) : <EmptyState icon={Trophy} title="Create weekly and monthly goals with meaningful XP rewards." />}
+            {data.goals.length ? data.goals.map((goal) => <GoalCard key={goal.id} goal={goal} />) : <EmptyState icon={Trophy} title={copy.common.noGoals} />}
           </div>
         </Panel>
-        <Panel title="Difficulty rewards">
+        <Panel title={copy.common.difficultyRewards}>
           <div className="grid gap-2">
             {(Object.keys(difficultyRewards) as Difficulty[]).map((difficulty) => {
-              const item = difficultyRewards[difficulty];
+              const item = getDifficultyReward(difficulty, language);
               return (
                 <div key={difficulty} className="rounded-[16px] border border-[var(--line)] bg-[var(--surface-muted)] p-3">
                   <div className="flex items-center justify-between">
@@ -803,8 +829,10 @@ function QuestsView() {
 
 function TaskCard({ task, onEdit }: { task: QuestTask; onEdit: () => void }) {
   const data = useLifeData();
+  const copy = useCopy();
+  const language = useAppLanguage();
   const done = taskDoneToday(task, data.taskLogs);
-  const reward = difficultyRewards[task.difficulty];
+  const reward = getDifficultyReward(task.difficulty, language);
   return (
     <div className="rounded-[20px] border border-[var(--line)] bg-[var(--surface-muted)] p-4">
       <div className="flex items-start gap-3">
@@ -814,13 +842,13 @@ function TaskCard({ task, onEdit }: { task: QuestTask; onEdit: () => void }) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className={cn("text-base font-semibold", done && "text-[var(--muted)] line-through")}>{task.title}</h3>
-            {task.is_pinned && <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-white">Pinned</span>}
+            {task.is_pinned && <span className="rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-white">{copy.common.pinned}</span>}
           </div>
           {task.description && <p className="mt-1 text-sm text-[var(--muted)]">{task.description}</p>}
           <div className="mt-3 flex flex-wrap gap-2 text-xs font-medium text-[var(--muted)]">
-            <span className={cn("rounded-full bg-gradient-to-r px-3 py-1 text-white", reward.tone)}>{reward.label} · {reward.xp} XP</span>
+            <span className={cn("rounded-full bg-gradient-to-r px-3 py-1 text-white", reward.tone)}>{reward.label} - {reward.xp} XP</span>
             <span className="rounded-full bg-[var(--surface-strong)] px-3 py-1">{prettyDate(task.deadline_at)}</span>
-            <span className="rounded-full bg-[var(--surface-strong)] px-3 py-1">{task.recurrence_rule?.frequency || "one-time"}</span>
+            <span className="rounded-full bg-[var(--surface-strong)] px-3 py-1">{task.recurrence_rule?.frequency || copy.common.oneTime}</span>
           </div>
         </div>
         <div className="flex gap-1">
@@ -835,6 +863,8 @@ function TaskCard({ task, onEdit }: { task: QuestTask; onEdit: () => void }) {
 
 function TaskModal({ open, task, onClose }: { open: boolean; task: QuestTask | null; onClose: () => void }) {
   const data = useLifeData();
+  const copy = useCopy();
+  const language = useAppLanguage();
   const [title, setTitle] = useState(task?.title || "");
   const [description, setDescription] = useState(task?.description || "");
   const [difficulty, setDifficulty] = useState<Difficulty>(task?.difficulty || "standard");
@@ -842,6 +872,8 @@ function TaskModal({ open, task, onClose }: { open: boolean; task: QuestTask | n
   const [category, setCategory] = useState(task?.category_id || "");
   const [recurrence, setRecurrence] = useState(task?.recurrence_rule?.frequency || "none");
   const [pinned, setPinned] = useState(Boolean(task?.is_pinned));
+  const [notifyEnabled, setNotifyEnabled] = useState(false);
+  const [notifyAt, setNotifyAt] = useState("09:00");
 
   useEffect(() => {
     setTitle(task?.title || "");
@@ -851,12 +883,14 @@ function TaskModal({ open, task, onClose }: { open: boolean; task: QuestTask | n
     setCategory(task?.category_id || "");
     setRecurrence(task?.recurrence_rule?.frequency || "none");
     setPinned(Boolean(task?.is_pinned));
+    setNotifyEnabled(false);
+    setNotifyAt(task?.deadline_at?.slice(11, 16) || "09:00");
   }, [task, open]);
 
   async function save(event: FormEvent) {
     event.preventDefault();
     const selectedRule = recurrenceOptions.find((item) => item.frequency === recurrence) || { frequency: "none" as const };
-    await data.upsertTask({
+    const savedTaskId = await data.upsertTask({
       id: task?.id,
       title,
       description,
@@ -866,43 +900,76 @@ function TaskModal({ open, task, onClose }: { open: boolean; task: QuestTask | n
       recurrence_rule: selectedRule,
       is_pinned: pinned
     });
+
+    if (notifyEnabled) {
+      const reminderSchedule: ReminderSchedule =
+        selectedRule.frequency === "none"
+          ? { type: "once", date: deadline ? deadline.slice(0, 10) : todayKey(), at: notifyAt }
+          : {
+              type: selectedRule.frequency === "weekly" || selectedRule.frequency === "custom" ? "weekly" : "daily",
+              at: notifyAt,
+              days: selectedRule.days
+            };
+
+      await data.upsertReminder({
+        title,
+        body: description || null,
+        target_type: "task",
+        target_id: savedTaskId || task?.id || null,
+        schedule: reminderSchedule,
+        sound: true,
+        vibration: true,
+        enabled: true
+      });
+    }
     onClose();
   }
 
   return (
-    <Modal open={open} title={task ? "Edit quest" : "New quest"} onClose={onClose}>
+    <Modal open={open} title={task ? `${copy.common.edit} ${copy.common.todayObjectives.toLowerCase()}` : copy.common.createObjective} onClose={onClose}>
       <form className="grid gap-4" onSubmit={save}>
-        <Field label="Title"><Input value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={140} /></Field>
-        <Field label="Description"><TextArea value={description} onChange={(event) => setDescription(event.target.value)} /></Field>
+        <Field label={copy.common.title}><Input value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={140} /></Field>
+        <Field label={copy.common.description}><TextArea value={description} onChange={(event) => setDescription(event.target.value)} /></Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Difficulty">
-            <Select value={difficulty} onChange={(event) => setDifficulty(event.target.value as Difficulty)}>
+          <Field label={copy.common.difficulty}>
+            <Select lang={language} value={difficulty} onChange={(event) => setDifficulty(event.target.value as Difficulty)}>
               {(Object.keys(difficultyRewards) as Difficulty[]).map((key) => (
-                <option key={key} value={key}>{difficultyRewards[key].label} · {difficultyRewards[key].xp} XP</option>
+                <option key={key} value={key}>{getDifficultyReward(key, language).label} - {difficultyRewards[key].xp} XP</option>
               ))}
             </Select>
           </Field>
-          <Field label="Deadline"><Input type="datetime-local" value={deadline} onChange={(event) => setDeadline(event.target.value)} /></Field>
+          <Field label={copy.common.deadline}><Input type="datetime-local" value={deadline} onChange={(event) => setDeadline(event.target.value)} /></Field>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Category">
+          <Field label={copy.common.category}>
             <Select value={category} onChange={(event) => setCategory(event.target.value)}>
-              <option value="">None</option>
+              <option value="">{copy.common.none}</option>
               {data.categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </Select>
           </Field>
-          <Field label="Recurrence">
+          <Field label={copy.common.recurrence}>
             <Select value={recurrence} onChange={(event) => setRecurrence(event.target.value as RecurrenceRule["frequency"])}>
-              <option value="none">One-time</option>
-              <option value="daily">Daily</option>
-              <option value="weekly">Mon / Wed / Fri</option>
-              <option value="custom">Weekdays</option>
+              <option value="none">{copy.common.oneTime}</option>
+              <option value="daily">{copy.common.daily}</option>
+              <option value="weekly">{copy.common.weekly}</option>
+              <option value="custom">{copy.common.weekdays}</option>
             </Select>
           </Field>
         </div>
+        <div className="grid gap-3 rounded-[16px] bg-[var(--surface-muted)] p-3">
+          <label className="flex items-center gap-3 text-sm font-medium">
+            <input type="checkbox" checked={notifyEnabled} onChange={(event) => setNotifyEnabled(event.target.checked)} />
+            {copy.common.enableReminder}
+          </label>
+          {notifyEnabled && (
+            <Field label={copy.common.reminderTime}>
+              <Input type="time" value={notifyAt} onChange={(event) => setNotifyAt(event.target.value)} />
+            </Field>
+          )}
+        </div>
         <label className="flex items-center gap-3 rounded-[16px] bg-[var(--surface-muted)] p-3 text-sm font-medium">
           <input type="checkbox" checked={pinned} onChange={(event) => setPinned(event.target.checked)} />
-          Pin to command view
+          {copy.common.pinCommand}
         </label>
         <div className="flex justify-end gap-2">
           {task && (
@@ -916,10 +983,10 @@ function TaskModal({ open, task, onClose }: { open: boolean; task: QuestTask | n
               is_pinned: pinned
             })}>
               <Save className="h-4 w-4" />
-              Save template
+              {copy.common.saveTemplate}
             </Button>
           )}
-          <Button type="submit"><Save className="h-4 w-4" />Save</Button>
+          <Button type="submit"><Save className="h-4 w-4" />{copy.common.save}</Button>
         </div>
       </form>
     </Modal>
@@ -928,30 +995,44 @@ function TaskModal({ open, task, onClose }: { open: boolean; task: QuestTask | n
 
 function GoalModal({ period, onClose }: { period: GoalPeriod | null; onClose: () => void }) {
   const data = useLifeData();
+  const copy = useCopy();
+  const language = useAppLanguage();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [target, setTarget] = useState(1);
-  const [xp, setXp] = useState(period === "monthly" ? 350 : 120);
+  const [difficulty, setDifficulty] = useState<Difficulty>("standard");
 
   async function save(event: FormEvent) {
     event.preventDefault();
     if (!period) return;
-    await data.upsertGoal({ title, description, period, target_value: target, xp_reward: xp, is_pinned: true });
+    await data.upsertGoal({ title, description, period, difficulty, target_value: target, is_pinned: true });
     setTitle("");
     setDescription("");
+    setDifficulty("standard");
     onClose();
   }
 
   return (
-    <Modal open={Boolean(period)} title={`New ${period || ""} goal`} onClose={onClose}>
+    <Modal open={Boolean(period)} title={`${copy.common.newGoal} ${period === "monthly" ? copy.common.monthly.toLowerCase() : copy.common.weeklyPeriod.toLowerCase()}`} onClose={onClose}>
       <form className="grid gap-4" onSubmit={save}>
-        <Field label="Title"><Input value={title} onChange={(event) => setTitle(event.target.value)} required /></Field>
-        <Field label="Description"><TextArea value={description} onChange={(event) => setDescription(event.target.value)} /></Field>
+        <Field label={copy.common.title}><Input value={title} onChange={(event) => setTitle(event.target.value)} required /></Field>
+        <Field label={copy.common.description}><TextArea value={description} onChange={(event) => setDescription(event.target.value)} /></Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Target value"><Input type="number" min={1} value={target} onChange={(event) => setTarget(Number(event.target.value))} /></Field>
-          <Field label="XP reward"><Input type="number" min={1} value={xp} onChange={(event) => setXp(Number(event.target.value))} /></Field>
+          <Field label={copy.common.targetValue}><Input type="number" min={1} value={target} onChange={(event) => setTarget(Number(event.target.value))} /></Field>
+          <Field label={copy.common.difficulty}>
+            <Select value={difficulty} onChange={(event) => setDifficulty(event.target.value as Difficulty)}>
+              {(Object.keys(difficultyRewards) as Difficulty[]).map((key) => {
+                const reward = getDifficultyReward(key, language);
+                return (
+                  <option key={key} value={key}>
+                    {reward.label} - {goalXpForDifficulty(key, period || "weekly")} XP
+                  </option>
+                );
+              })}
+            </Select>
+          </Field>
         </div>
-        <Button type="submit"><Save className="h-4 w-4" />Save goal</Button>
+        <Button type="submit"><Save className="h-4 w-4" />{copy.common.saveGoal}</Button>
       </form>
     </Modal>
   );
@@ -959,15 +1040,19 @@ function GoalModal({ period, onClose }: { period: GoalPeriod | null; onClose: ()
 
 function GoalCard({ goal, compact = false }: { goal: ReturnType<typeof useLifeData>["goals"][number]; compact?: boolean }) {
   const data = useLifeData();
+  const copy = useCopy();
+  const language = useAppLanguage();
   const percent = Math.min(100, Math.round((Number(goal.current_value) / Number(goal.target_value)) * 100));
   const [value, setValue] = useState(Number(goal.current_value));
+  const reward = getDifficultyReward(goal.difficulty || "standard", language);
+  const goalXp = goalXpForDifficulty(goal.difficulty || "standard", goal.period);
 
   return (
     <div className="rounded-[18px] border border-[var(--line)] bg-[var(--surface-muted)] p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="truncate font-semibold">{goal.title}</p>
-          {!compact && <p className="mt-1 text-xs text-[var(--muted)]">{goal.period} · {goal.xp_reward} XP · {prettyDate(goal.ends_on)}</p>}
+          {!compact && <p className="mt-1 text-xs text-[var(--muted)]">{reward.label} - {goalXp} XP auto</p>}
         </div>
         <Button size="icon" variant={goal.completed_at ? "secondary" : "primary"} disabled={Boolean(goal.completed_at)} onClick={() => data.completeGoal(goal.id)}>
           <Trophy className="h-4 w-4" />
@@ -979,8 +1064,8 @@ function GoalCard({ goal, compact = false }: { goal: ReturnType<typeof useLifeDa
       {!compact && !goal.completed_at && (
         <div className="mt-3 flex gap-2">
           <Input type="number" min={0} value={value} onChange={(event) => setValue(Number(event.target.value))} />
-          <Button variant="secondary" onClick={() => data.updateGoalProgress(goal.id, value)}>Update</Button>
-          <Button variant="ghost" onClick={() => data.archiveGoal(goal.id)} aria-label="Archive goal"><Archive className="h-4 w-4" /></Button>
+          <Button variant="secondary" onClick={() => data.updateGoalProgress(goal.id, value)}>{copy.common.update}</Button>
+          <Button variant="ghost" onClick={() => data.archiveGoal(goal.id)} aria-label={copy.common.archiveGoal}><Archive className="h-4 w-4" /></Button>
         </div>
       )}
     </div>
@@ -989,16 +1074,17 @@ function GoalCard({ goal, compact = false }: { goal: ReturnType<typeof useLifeDa
 
 function HabitsView() {
   const data = useLifeData();
+  const copy = useCopy();
   const [editor, setEditor] = useState<Habit | null | "new">(null);
 
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
       <Panel
-        title="Ritual tracker"
+        title={copy.common.ritualTracker}
         action={
           <Button size="sm" onClick={() => setEditor("new")}>
             <Plus className="h-4 w-4" />
-            Habit
+            {copy.common.habit}
           </Button>
         }
       >
@@ -1007,12 +1093,12 @@ function HabitsView() {
             data.habits.map((habit) => <HabitCard key={habit.id} habit={habit} onEdit={() => setEditor(habit)} />)
           ) : (
             <div className="md:col-span-2">
-              <EmptyState icon={Flame} title="Create your own rituals, reminder times, XP values, and streak rules." />
+              <EmptyState icon={Flame} title={copy.common.noHabits} />
             </div>
           )}
         </div>
       </Panel>
-      <Panel title="Completion rate">
+      <Panel title={copy.common.completionRate}>
         <HabitSummary />
       </Panel>
       <HabitModal open={editor !== null} habit={editor === "new" ? null : editor} onClose={() => setEditor(null)} />
@@ -1022,16 +1108,20 @@ function HabitsView() {
 
 function HabitCard({ habit, onEdit }: { habit: Habit; onEdit: () => void }) {
   const data = useLifeData();
+  const copy = useCopy();
+  const language = useAppLanguage();
   const done = habitDoneToday(habit, data.habitLogs);
   const todayLog = data.habitLogs.find((log) => log.habit_id === habit.id && log.log_date === todayKey());
   const progress = Math.min(100, Math.round(((todayLog?.completed_count || 0) / habit.target_count) * 100));
+  const reward = getDifficultyReward(habit.difficulty || "standard", language);
+  const nextXp = habitXpForDifficulty(habit.difficulty || "standard") + habitBonusForStreak(habit.current_streak + 1);
   return (
     <div className="rounded-[20px] border border-[var(--line)] bg-[var(--surface-muted)] p-4">
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="font-semibold">{habit.title}</h3>
-            {habit.is_important && <span className="rounded-full bg-[color-mix(in_srgb,var(--danger)_18%,transparent)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--danger)]">Important</span>}
+            {habit.is_important && <span className="rounded-full bg-[color-mix(in_srgb,var(--danger)_18%,transparent)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--danger)]">{copy.common.important}</span>}
           </div>
           {habit.description && <p className="mt-1 text-sm text-[var(--muted)]">{habit.description}</p>}
         </div>
@@ -1041,9 +1131,9 @@ function HabitCard({ habit, onEdit }: { habit: Habit; onEdit: () => void }) {
         </div>
       </div>
       <div className="mt-4 grid grid-cols-3 gap-2">
-        <MiniStat label="Streak" value={habit.current_streak.toString()} />
-        <MiniStat label="Best" value={habit.longest_streak.toString()} />
-        <MiniStat label="XP" value={(habit.base_xp + habitBonusForStreak(habit.current_streak + 1)).toString()} />
+        <MiniStat label={copy.common.streak} value={habit.current_streak.toString()} />
+        <MiniStat label={copy.common.best} value={habit.longest_streak.toString()} />
+        <MiniStat label={reward.label} value={nextXp.toString()} />
       </div>
       <div className="mt-4 h-2 overflow-hidden rounded-full bg-[var(--surface-strong)]">
         <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${progress}%` }} />
@@ -1051,7 +1141,7 @@ function HabitCard({ habit, onEdit }: { habit: Habit; onEdit: () => void }) {
       <div className="mt-4 flex gap-2">
         <Button className="flex-1" disabled={done} onClick={() => data.completeHabit(habit.id)}>
           <Check className="h-4 w-4" />
-          {done ? "Done" : "Log"}
+          {done ? copy.common.done : copy.common.log}
         </Button>
         <Button variant="ghost" size="icon" onClick={() => data.archiveHabit(habit.id)} aria-label="Archive habit">
           <Archive className="h-4 w-4" />
@@ -1072,26 +1162,26 @@ function MiniStat({ label, value }: { label: string; value: string }) {
 
 function HabitModal({ open, habit, onClose }: { open: boolean; habit: Habit | null; onClose: () => void }) {
   const data = useLifeData();
+  const copy = useCopy();
+  const language = useAppLanguage();
   const [title, setTitle] = useState(habit?.title || "");
   const [description, setDescription] = useState(habit?.description || "");
+  const [difficulty, setDifficulty] = useState<Difficulty>(habit?.difficulty || "standard");
   const [frequency, setFrequency] = useState(habit?.schedule.frequency || "daily");
   const [days, setDays] = useState<number[]>(habit?.schedule.days || [1, 2, 3, 4, 5]);
   const [reminder, setReminder] = useState(habit?.reminder_times?.[0] || "07:40");
   const [target, setTarget] = useState(habit?.target_count || 1);
-  const [baseXp, setBaseXp] = useState(habit?.base_xp || 18);
-  const [penalty, setPenalty] = useState(habit?.penalty_xp || 6);
   const [important, setImportant] = useState(Boolean(habit?.is_important));
   const [resetOnMiss, setResetOnMiss] = useState(habit?.streak_rule?.resetOnMiss ?? true);
 
   useEffect(() => {
     setTitle(habit?.title || "");
     setDescription(habit?.description || "");
+    setDifficulty(habit?.difficulty || "standard");
     setFrequency(habit?.schedule.frequency || "daily");
     setDays(habit?.schedule.days || [1, 2, 3, 4, 5]);
     setReminder(habit?.reminder_times?.[0] || "07:40");
     setTarget(habit?.target_count || 1);
-    setBaseXp(habit?.base_xp || 18);
-    setPenalty(habit?.penalty_xp || 6);
     setImportant(Boolean(habit?.is_important));
     setResetOnMiss(habit?.streak_rule?.resetOnMiss ?? true);
   }, [habit, open]);
@@ -1107,10 +1197,9 @@ function HabitModal({ open, habit, onClose }: { open: boolean; habit: Habit | nu
       title,
       description,
       schedule: { frequency: frequency as RecurrenceRule["frequency"], days: frequency === "daily" ? undefined : days },
+      difficulty,
       reminder_times: reminder ? [reminder] : [],
       target_count: target,
-      base_xp: baseXp,
-      penalty_xp: penalty,
       is_important: important,
       streak_rule: { graceDays: 0, resetOnMiss }
     };
@@ -1132,19 +1221,31 @@ function HabitModal({ open, habit, onClose }: { open: boolean; habit: Habit | nu
   }
 
   return (
-    <Modal open={open} title={habit ? "Edit habit" : "New habit"} onClose={onClose}>
+    <Modal open={open} title={habit ? copy.common.titleHabitEdit : copy.common.titleHabitNew} onClose={onClose}>
       <form className="grid gap-4" onSubmit={save}>
-        <Field label="Title"><Input value={title} onChange={(event) => setTitle(event.target.value)} required /></Field>
-        <Field label="Description"><TextArea value={description} onChange={(event) => setDescription(event.target.value)} /></Field>
+        <Field label={copy.common.title}><Input value={title} onChange={(event) => setTitle(event.target.value)} required /></Field>
+        <Field label={copy.common.description}><TextArea value={description} onChange={(event) => setDescription(event.target.value)} /></Field>
+        <Field label={copy.common.difficulty}>
+          <Select value={difficulty} onChange={(event) => setDifficulty(event.target.value as Difficulty)}>
+            {(Object.keys(difficultyRewards) as Difficulty[]).map((key) => {
+              const reward = getDifficultyReward(key, language);
+              return (
+                <option key={key} value={key}>
+                  {reward.label} - {habitXpForDifficulty(key)} XP
+                </option>
+              );
+            })}
+          </Select>
+        </Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Frequency">
+          <Field label={copy.common.frequency}>
             <Select value={frequency} onChange={(event) => setFrequency(event.target.value as RecurrenceRule["frequency"])}>
-              <option value="daily">Daily</option>
-              <option value="weekly">Selected days</option>
-              <option value="custom">Custom week</option>
+              <option value="daily">{copy.common.daily}</option>
+              <option value="weekly">{copy.common.selectedDays}</option>
+              <option value="custom">{copy.common.customWeek}</option>
             </Select>
           </Field>
-          <Field label="Reminder time"><Input type="time" value={reminder} onChange={(event) => setReminder(event.target.value)} /></Field>
+          <Field label={copy.common.reminderTimeShort}><Input type="time" value={reminder} onChange={(event) => setReminder(event.target.value)} /></Field>
         </div>
         {frequency !== "daily" && (
           <div className="grid grid-cols-7 gap-2">
@@ -1160,19 +1261,17 @@ function HabitModal({ open, habit, onClose }: { open: boolean; habit: Habit | nu
             ))}
           </div>
         )}
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Target count"><Input type="number" min={1} max={20} value={target} onChange={(event) => setTarget(Number(event.target.value))} /></Field>
-          <Field label="Base XP"><Input type="number" min={1} max={150} value={baseXp} onChange={(event) => setBaseXp(Number(event.target.value))} /></Field>
-          <Field label="Miss penalty"><Input type="number" min={0} max={30} value={penalty} onChange={(event) => setPenalty(Number(event.target.value))} /></Field>
+        <div className="grid gap-4 sm:grid-cols-1">
+          <Field label={copy.common.targetCount}><Input type="number" min={1} max={20} value={target} onChange={(event) => setTarget(Number(event.target.value))} /></Field>
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="flex items-center gap-3 rounded-[16px] bg-[var(--surface-muted)] p-3 text-sm font-medium">
             <input type="checkbox" checked={important} onChange={(event) => setImportant(event.target.checked)} />
-            Important habit
+            {copy.common.importantHabit}
           </label>
           <label className="flex items-center gap-3 rounded-[16px] bg-[var(--surface-muted)] p-3 text-sm font-medium">
             <input type="checkbox" checked={resetOnMiss} onChange={(event) => setResetOnMiss(event.target.checked)} />
-            Reset streak on miss
+            {copy.common.resetStreakMiss}
           </label>
         </div>
         <div className="flex justify-end gap-2">
@@ -1181,18 +1280,17 @@ function HabitModal({ open, habit, onClose }: { open: boolean; habit: Habit | nu
               title,
               description,
               schedule: { frequency, days },
+              difficulty,
               reminder_times: reminder ? [reminder] : [],
               target_count: target,
-              base_xp: baseXp,
-              penalty_xp: penalty,
               is_important: important,
               streak_rule: { graceDays: 0, resetOnMiss }
             })}>
               <Save className="h-4 w-4" />
-              Save template
+              {copy.common.saveTemplate}
             </Button>
           )}
-          <Button type="submit"><Save className="h-4 w-4" />Save</Button>
+          <Button type="submit"><Save className="h-4 w-4" />{copy.common.save}</Button>
         </div>
       </form>
     </Modal>
@@ -1235,6 +1333,7 @@ function isScheduledTodayForDate(rule: RecurrenceRule | null, date: Date) {
 
 function StatsView() {
   const data = useLifeData();
+  const copy = useCopy();
   const days = eachDayOfInterval({ start: subDays(new Date(), 29), end: new Date() });
   const chartData = days.map((day) => {
     const dayKey = format(day, "yyyy-MM-dd");
@@ -1253,12 +1352,12 @@ function StatsView() {
   return (
     <div className="grid gap-4">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric icon={Zap} label="Total XP" value={(data.profile?.total_xp || 0).toString()} />
-        <Metric icon={Swords} label="Tasks cleared" value={totalCompletedTasks.toString()} />
-        <Metric icon={Flame} label="Habits completed" value={totalCompletedHabits.toString()} />
-        <Metric icon={Shield} label="Light penalties" value={missedEvents.toString()} />
+        <Metric icon={Zap} label={copy.common.totalXpMetric} value={(data.profile?.total_xp || 0).toString()} />
+        <Metric icon={Swords} label={copy.common.tasksCleared} value={totalCompletedTasks.toString()} />
+        <Metric icon={Flame} label={copy.common.habitsCompleted} value={totalCompletedHabits.toString()} />
+        <Metric icon={Shield} label={copy.common.lightPenalties} value={missedEvents.toString()} />
       </div>
-      <Panel title="Monthly progression">
+      <Panel title={copy.common.monthlyProgression}>
         <div className="h-80">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={chartData}>
@@ -1278,7 +1377,7 @@ function StatsView() {
         </div>
       </Panel>
       <div className="grid gap-4 lg:grid-cols-[1fr_0.9fr]">
-        <Panel title="Consistency heatmap">
+        <Panel title={copy.common.consistencyHeatmap}>
           <div className="grid grid-cols-8 gap-2 sm:grid-cols-14">
             {heatmapDays.map((day) => {
               const key = format(day, "yyyy-MM-dd");
@@ -1296,7 +1395,7 @@ function StatsView() {
             })}
           </div>
         </Panel>
-        <Panel title="Level history">
+        <Panel title={copy.common.levelHistory}>
           <div className="h-72">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={data.levelHistory.map((item) => ({ level: item.level, xp: item.total_xp }))}>
@@ -1314,58 +1413,9 @@ function StatsView() {
   );
 }
 
-function JournalView() {
-  const data = useLifeData();
-  const todayEntry = data.journalEntries.find((entry) => entry.entry_date === todayKey());
-  const [morning, setMorning] = useState(todayEntry?.morning_plan || "");
-  const [reflection, setReflection] = useState(todayEntry?.reflection || "");
-  const [notes, setNotes] = useState(todayEntry?.notes || "");
-  const [mood, setMood] = useState(todayEntry?.mood || 7);
-  const [focus, setFocus] = useState(todayEntry?.focus_score || 7);
-
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    await data.saveJournal({
-      entry_date: todayKey(),
-      morning_plan: morning,
-      reflection,
-      notes,
-      mood,
-      focus_score: focus
-    });
-  }
-
-  return (
-    <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
-      <Panel title="Daily reflection">
-        <form className="grid gap-4" onSubmit={save}>
-          <Field label="Morning plan"><TextArea value={morning} onChange={(event) => setMorning(event.target.value)} /></Field>
-          <Field label="Reflection"><TextArea value={reflection} onChange={(event) => setReflection(event.target.value)} /></Field>
-          <Field label="Quick notes"><TextArea value={notes} onChange={(event) => setNotes(event.target.value)} /></Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={`Mood · ${mood}`}><Input type="range" min={1} max={10} value={mood} onChange={(event) => setMood(Number(event.target.value))} /></Field>
-            <Field label={`Focus · ${focus}`}><Input type="range" min={1} max={10} value={focus} onChange={(event) => setFocus(Number(event.target.value))} /></Field>
-          </div>
-          <Button type="submit"><Save className="h-4 w-4" />Save journal</Button>
-        </form>
-      </Panel>
-      <Panel title="Entries">
-        <div className="grid gap-3">
-          {data.journalEntries.slice(0, 12).map((entry) => (
-            <div key={entry.id} className="rounded-[16px] bg-[var(--surface-muted)] p-3">
-              <p className="text-sm font-semibold">{prettyDate(entry.entry_date)}</p>
-              <p className="mt-1 line-clamp-3 text-sm text-[var(--muted)]">{entry.reflection || entry.morning_plan || entry.notes || "Saved entry"}</p>
-            </div>
-          ))}
-          {!data.journalEntries.length && <EmptyState icon={BookOpen} title="Daily plans and reflections will collect here." />}
-        </div>
-      </Panel>
-    </div>
-  );
-}
-
 function SocialView() {
   const data = useLifeData();
+  const copy = useCopy();
   const [username, setUsername] = useState("");
   const [guildName, setGuildName] = useState("");
   const [guildDescription, setGuildDescription] = useState("");
@@ -1373,14 +1423,14 @@ function SocialView() {
 
   return (
     <div className="grid gap-4 xl:grid-cols-[1fr_420px]">
-      <Panel title="Leaderboard">
+      <Panel title={copy.common.leaderboard}>
         <div className="grid gap-2">
           {data.leaderboard.map((profile, index) => (
             <div key={profile.id} className="flex items-center gap-3 rounded-[16px] bg-[var(--surface-muted)] p-3">
               <div className="grid h-10 w-10 place-items-center rounded-[13px] bg-[var(--surface-strong)] font-semibold">{index + 1}</div>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold">{profile.display_name || profile.username}</p>
-                <p className="text-xs text-[var(--muted)]">Level {profile.level} · {profile.total_xp} XP</p>
+                <p className="text-xs text-[var(--muted)]">{copy.common.level} {profile.level} - {profile.total_xp} XP</p>
               </div>
               <Flame className="h-4 w-4 text-[var(--accent)]" />
               <span className="text-sm font-semibold">{profile.longest_streak}</span>
@@ -1389,10 +1439,10 @@ function SocialView() {
         </div>
       </Panel>
       <section className="grid gap-4">
-        <Panel title="Friends">
+        <Panel title={copy.common.friends}>
           <form className="mb-3 flex gap-2" onSubmit={(event) => { event.preventDefault(); data.sendFriendRequest(username); setUsername(""); }}>
-            <Input placeholder="username" value={username} onChange={(event) => setUsername(event.target.value)} />
-            <Button type="submit" size="icon" aria-label="Add friend"><Plus className="h-4 w-4" /></Button>
+            <Input placeholder={copy.common.username} value={username} onChange={(event) => setUsername(event.target.value)} />
+            <Button type="submit" size="icon" aria-label={copy.common.addFriend}><Plus className="h-4 w-4" /></Button>
           </form>
           <div className="grid gap-2">
             {data.friends.map((friend) => {
@@ -1404,22 +1454,22 @@ function SocialView() {
                     <p className="text-sm font-semibold">{other?.display_name || other?.username || "Profile"}</p>
                     <p className="text-xs text-[var(--muted)]">{friend.status}</p>
                   </div>
-                  {incoming && <Button size="sm" onClick={() => data.acceptFriendRequest(friend.id)}>Accept</Button>}
+                  {incoming && <Button size="sm" onClick={() => data.acceptFriendRequest(friend.id)}>{copy.common.accept}</Button>}
                 </div>
               );
             })}
-            {!data.friends.length && <EmptyState icon={Users} title="Add friends by username for clean comparison." />}
+            {!data.friends.length && <EmptyState icon={Users} title={copy.common.addFriendsEmpty} />}
           </div>
         </Panel>
-        <Panel title="Guilds">
+        <Panel title={copy.common.guilds}>
           <form className="grid gap-2" onSubmit={(event) => { event.preventDefault(); data.createGuild(guildName, guildDescription, true); setGuildName(""); setGuildDescription(""); }}>
-            <Input placeholder="Guild name" value={guildName} onChange={(event) => setGuildName(event.target.value)} />
-            <Input placeholder="Description" value={guildDescription} onChange={(event) => setGuildDescription(event.target.value)} />
-            <Button type="submit"><Shield className="h-4 w-4" />Create guild</Button>
+            <Input placeholder={copy.common.guildName} value={guildName} onChange={(event) => setGuildName(event.target.value)} />
+            <Input placeholder={copy.common.description} value={guildDescription} onChange={(event) => setGuildDescription(event.target.value)} />
+            <Button type="submit"><Shield className="h-4 w-4" />{copy.common.createGuild}</Button>
           </form>
           <form className="mt-4 flex gap-2" onSubmit={(event) => { event.preventDefault(); data.joinGuild(invite); setInvite(""); }}>
-            <Input placeholder="Invite code" value={invite} onChange={(event) => setInvite(event.target.value)} />
-            <Button type="submit" size="icon" aria-label="Join guild"><Plus className="h-4 w-4" /></Button>
+            <Input placeholder={copy.common.inviteCode} value={invite} onChange={(event) => setInvite(event.target.value)} />
+            <Button type="submit" size="icon" aria-label={copy.common.joinGuild}><Plus className="h-4 w-4" /></Button>
           </form>
           <div className="mt-4 grid gap-2">
             {data.guilds.map((membership) => (
@@ -1427,7 +1477,7 @@ function SocialView() {
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm font-semibold">{membership.guilds?.name}</p>
-                    <p className="text-xs text-[var(--muted)]">Code {membership.guilds?.invite_code} · {membership.role}</p>
+                    <p className="text-xs text-[var(--muted)]">{copy.common.code} {membership.guilds?.invite_code} - {membership.role}</p>
                   </div>
                   <Button variant="ghost" size="icon" onClick={() => data.leaveGuild(membership.id)} aria-label="Leave guild"><Trash2 className="h-4 w-4" /></Button>
                 </div>
@@ -1442,6 +1492,7 @@ function SocialView() {
 
 function SettingsView() {
   const data = useLifeData();
+  const copy = useCopy();
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [profileDraft, setProfileDraft] = useState({
     display_name: data.profile?.display_name || "",
@@ -1449,6 +1500,7 @@ function SettingsView() {
     bio: data.profile?.bio || "",
     avatar_url: data.profile?.avatar_url || "",
     profile_accent: data.profile?.profile_accent || "#9f6bff",
+    language: data.profile?.language || "en",
     public_profile: data.profile?.public_profile ?? true
   });
   const [categoryName, setCategoryName] = useState("");
@@ -1465,6 +1517,7 @@ function SettingsView() {
       bio: data.profile?.bio || "",
       avatar_url: data.profile?.avatar_url || "",
       profile_accent: data.profile?.profile_accent || "#9f6bff",
+      language: data.profile?.language || "en",
       public_profile: data.profile?.public_profile ?? true
     });
   }, [data.profile]);
@@ -1495,7 +1548,7 @@ function SettingsView() {
   return (
     <div className="grid gap-4 xl:grid-cols-[1fr_420px]">
       <section className="grid gap-4">
-        <Panel title="Profile">
+        <Panel title={copy.settings.profile}>
           <form className="grid gap-4" onSubmit={saveProfile}>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Display name"><Input value={profileDraft.display_name} onChange={(event) => setProfileDraft({ ...profileDraft, display_name: event.target.value })} /></Field>
@@ -1506,15 +1559,22 @@ function SettingsView() {
               <Field label="Avatar URL"><Input value={profileDraft.avatar_url} onChange={(event) => setProfileDraft({ ...profileDraft, avatar_url: event.target.value })} /></Field>
               <Field label="Accent"><Input type="color" value={profileDraft.profile_accent} onChange={(event) => setProfileDraft({ ...profileDraft, profile_accent: event.target.value })} /></Field>
             </div>
+            <Field label={copy.settings.language}>
+              <Select value={profileDraft.language} onChange={(event) => setProfileDraft({ ...profileDraft, language: event.target.value as AppLanguage })}>
+                {languages.map((language) => (
+                  <option key={language.id} value={language.id}>{language.label}</option>
+                ))}
+              </Select>
+            </Field>
             <label className="flex items-center gap-3 rounded-[16px] bg-[var(--surface-muted)] p-3 text-sm font-medium">
               <input type="checkbox" checked={profileDraft.public_profile} onChange={(event) => setProfileDraft({ ...profileDraft, public_profile: event.target.checked })} />
-              Public profile
+              {copy.settings.publicProfile}
             </label>
-            <Button type="submit"><Save className="h-4 w-4" />Save profile</Button>
+            <Button type="submit"><Save className="h-4 w-4" />{copy.settings.saveProfile}</Button>
           </form>
         </Panel>
 
-        <Panel title="Themes">
+        <Panel title={copy.settings.themes}>
           <div className="grid gap-3 sm:grid-cols-2">
             {themes.map((theme) => (
               <button
@@ -1534,13 +1594,13 @@ function SettingsView() {
           </div>
         </Panel>
 
-        <Panel title="Dashboard layout">
+        <Panel title={copy.common.dashboardLayout}>
           <div className="grid gap-2">
             {data.widgets.map((widget) => (
               <div key={widget.id} className="flex items-center gap-2 rounded-[16px] bg-[var(--surface-muted)] p-3">
                 <button className="flex-1 text-left text-sm font-semibold" onClick={() => data.toggleWidget(widget.id)}>
                   {widget.widget_key.replace(/_/g, " ")}
-                  <span className="ml-2 text-xs text-[var(--muted)]">{widget.visible ? "visible" : "hidden"}</span>
+                  <span className="ml-2 text-xs text-[var(--muted)]">{widget.visible ? copy.common.visible : copy.common.hidden}</span>
                 </button>
                 <Button size="icon" variant="ghost" onClick={() => data.moveWidget(widget.id, -1)} aria-label="Move up"><ArrowUp className="h-4 w-4" /></Button>
                 <Button size="icon" variant="ghost" onClick={() => data.moveWidget(widget.id, 1)} aria-label="Move down"><ArrowDown className="h-4 w-4" /></Button>
@@ -1551,24 +1611,24 @@ function SettingsView() {
       </section>
 
       <section className="grid gap-4">
-        <Panel title="Notifications">
+        <Panel title={copy.settings.notifications}>
           <div className="grid gap-3">
-            <Button onClick={data.enableNotifications}><Bell className="h-4 w-4" />Enable this device</Button>
-            <Button variant="secondary" onClick={data.sendTestNotification}><Zap className="h-4 w-4" />Send test</Button>
+            <Button onClick={data.enableNotifications}><Bell className="h-4 w-4" />{copy.settings.enableDevice}</Button>
+            <Button variant="secondary" onClick={data.sendTestNotification}><Zap className="h-4 w-4" />{copy.settings.sendTest}</Button>
             <form className="grid gap-3" onSubmit={addReminder}>
-              <Field label="Reminder"><Input value={reminderTitle} onChange={(event) => setReminderTitle(event.target.value)} required /></Field>
+              <Field label={copy.common.reminderLabel}><Input value={reminderTitle} onChange={(event) => setReminderTitle(event.target.value)} required /></Field>
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Type">
+                <Field label={copy.common.type}>
                   <Select value={reminderType} onChange={(event) => setReminderType(event.target.value as ReminderSchedule["type"])}>
-                    <option value="daily">Daily</option>
-                    <option value="weekly">Weekly</option>
-                    <option value="monthly">Monthly</option>
-                    <option value="interval">Interval</option>
+                    <option value="daily">{copy.common.daily}</option>
+                    <option value="weekly">{copy.common.weeklyPeriod}</option>
+                    <option value="monthly">{copy.common.monthly}</option>
+                    <option value="interval">{copy.common.interval}</option>
                   </Select>
                 </Field>
-                <Field label="Time"><Input type="time" value={reminderAt} onChange={(event) => setReminderAt(event.target.value)} /></Field>
+                <Field label={copy.common.time}><Input type="time" value={reminderAt} onChange={(event) => setReminderAt(event.target.value)} /></Field>
               </div>
-              <Button type="submit"><CalendarClock className="h-4 w-4" />Create reminder</Button>
+              <Button type="submit"><CalendarClock className="h-4 w-4" />{copy.common.createReminder}</Button>
             </form>
             {data.reminders.map((reminder) => (
               <div key={reminder.id} className="flex items-center justify-between rounded-[16px] bg-[var(--surface-muted)] p-3">
@@ -1576,32 +1636,32 @@ function SettingsView() {
                   <p className="text-sm font-semibold">{reminder.title}</p>
                   <p className="text-xs text-[var(--muted)]">{humanReminderSchedule(reminder.schedule)}</p>
                 </div>
-                <Button size="icon" variant="ghost" onClick={() => data.deleteReminder(reminder.id)} aria-label="Delete reminder"><Trash2 className="h-4 w-4" /></Button>
+                <Button size="icon" variant="ghost" onClick={() => data.deleteReminder(reminder.id)} aria-label={copy.common.deleteReminder}><Trash2 className="h-4 w-4" /></Button>
               </div>
             ))}
           </div>
         </Panel>
 
-        <Panel title="Categories">
+        <Panel title={copy.common.categories}>
           <form className="grid gap-3" onSubmit={addCategory}>
-            <Input placeholder="Category name" value={categoryName} onChange={(event) => setCategoryName(event.target.value)} required />
+            <Input placeholder={copy.common.categoryName} value={categoryName} onChange={(event) => setCategoryName(event.target.value)} required />
             <div className="grid grid-cols-[1fr_56px] gap-3">
-              <Input placeholder="Icon name" value={categoryIcon} onChange={(event) => setCategoryIcon(event.target.value)} />
+              <Input placeholder={copy.common.iconName} value={categoryIcon} onChange={(event) => setCategoryIcon(event.target.value)} />
               <Input type="color" value={categoryColor} onChange={(event) => setCategoryColor(event.target.value)} />
             </div>
-            <Button type="submit"><Plus className="h-4 w-4" />Add category</Button>
+            <Button type="submit"><Plus className="h-4 w-4" />{copy.common.addCategory}</Button>
           </form>
           <div className="mt-3 grid gap-2">
             {data.categories.map((category) => (
               <div key={category.id} className="flex items-center justify-between rounded-[16px] bg-[var(--surface-muted)] p-3">
                 <span className="flex items-center gap-2 text-sm font-semibold"><span className="h-3 w-3 rounded-full" style={{ background: category.color }} />{category.name}</span>
-                <Button size="icon" variant="ghost" onClick={() => data.deleteCategory(category.id)} aria-label="Delete category"><Trash2 className="h-4 w-4" /></Button>
+                <Button size="icon" variant="ghost" onClick={() => data.deleteCategory(category.id)} aria-label={copy.common.deleteCategory}><Trash2 className="h-4 w-4" /></Button>
               </div>
             ))}
           </div>
         </Panel>
 
-        <Panel title="Templates and data">
+        <Panel title={copy.common.templatesData}>
           <div className="grid gap-2">
             {data.templates.map((template) => (
               <div key={template.id} className="flex items-center gap-2 rounded-[16px] bg-[var(--surface-muted)] p-3">
@@ -1609,12 +1669,12 @@ function SettingsView() {
                   <p className="truncate text-sm font-semibold">{template.name}</p>
                   <p className="text-xs text-[var(--muted)]">{template.kind}</p>
                 </div>
-                <Button size="icon" variant="ghost" onClick={() => data.applyTemplate(template.id)} aria-label="Apply template"><Copy className="h-4 w-4" /></Button>
-                <Button size="icon" variant="ghost" onClick={() => data.deleteTemplate(template.id)} aria-label="Delete template"><Trash2 className="h-4 w-4" /></Button>
+                <Button size="icon" variant="ghost" onClick={() => data.applyTemplate(template.id)} aria-label={copy.common.applyTemplate}><Copy className="h-4 w-4" /></Button>
+                <Button size="icon" variant="ghost" onClick={() => data.deleteTemplate(template.id)} aria-label={copy.common.deleteTemplate}><Trash2 className="h-4 w-4" /></Button>
               </div>
             ))}
-            <Button variant="secondary" onClick={data.exportData}><Download className="h-4 w-4" />Export data</Button>
-            <Button variant="secondary" onClick={() => fileRef.current?.click()}><Upload className="h-4 w-4" />Import data</Button>
+            <Button variant="secondary" onClick={data.exportData}><Download className="h-4 w-4" />{copy.common.exportData}</Button>
+            <Button variant="secondary" onClick={() => fileRef.current?.click()}><Upload className="h-4 w-4" />{copy.common.importData}</Button>
             <input
               ref={fileRef}
               type="file"

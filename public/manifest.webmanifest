@@ -25,10 +25,10 @@
       "description": "Open today's quests and habits"
     },
     {
-      "name": "Quick Journal",
-      "short_name": "Journal",
-      "url": "/?view=journal",
-      "description": "Write a reflection or plan"
+      "name": "Daily Objectives",
+      "short_name": "Today",
+      "url": "/?view=quests",
+      "description": "Plan and complete today's objectives"
     }
   ]
 }

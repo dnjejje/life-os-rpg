@@ -36,6 +36,12 @@ begin
 exception when duplicate_object then null;
 end $$;
 
+do $$
+begin
+  create type public.app_language as enum ('fr', 'en', 'es');
+exception when duplicate_object then null;
+end $$;
+
 create or replace function public.set_updated_at()
 returns trigger
 language plpgsql
@@ -53,6 +59,7 @@ create table if not exists public.profiles (
   avatar_url text,
   bio text default '',
   theme public.theme_id not null default 'premium_minimal',
+  language public.app_language not null default 'en',
   level integer not null default 1 check (level >= 1),
   total_xp integer not null default 0 check (total_xp >= 0),
   discipline_score numeric(5,2) not null default 50 check (discipline_score >= 0 and discipline_score <= 100),
@@ -60,7 +67,7 @@ create table if not exists public.profiles (
   longest_streak integer not null default 0 check (longest_streak >= 0),
   public_profile boolean not null default true,
   profile_accent text default '#9f6bff',
-  dashboard_layout jsonb not null default '["daily_command","xp_progress","habit_matrix","discipline_score","weekly_chart","journal_prompt","social_rank"]'::jsonb,
+  dashboard_layout jsonb not null default '["daily_command","xp_progress","habit_matrix","discipline_score","weekly_chart","daily_objectives","social_rank"]'::jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -121,6 +128,7 @@ create table if not exists public.habits (
   description text,
   category_id uuid references public.categories(id) on delete set null,
   schedule jsonb not null default '{"frequency":"daily"}'::jsonb,
+  difficulty public.difficulty_level not null default 'standard',
   reminder_times text[] not null default '{}',
   target_count integer not null default 1 check (target_count between 1 and 20),
   base_xp integer not null default 18 check (base_xp between 1 and 150),
@@ -159,6 +167,7 @@ create table if not exists public.goals (
   title text not null check (length(title) between 1 and 160),
   description text,
   period public.goal_period not null,
+  difficulty public.difficulty_level not null default 'standard',
   starts_on date not null,
   ends_on date not null,
   target_value numeric(12,2) not null default 1 check (target_value > 0),
@@ -175,24 +184,6 @@ create index if not exists goals_user_period_idx on public.goals(user_id, period
 
 create trigger goals_set_updated_at
 before update on public.goals
-for each row execute function public.set_updated_at();
-
-create table if not exists public.journal_entries (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references public.profiles(id) on delete cascade,
-  entry_date date not null default current_date,
-  morning_plan text,
-  reflection text,
-  notes text,
-  mood integer check (mood between 1 and 10),
-  focus_score integer check (focus_score between 1 and 10),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  unique(user_id, entry_date)
-);
-
-create trigger journal_entries_set_updated_at
-before update on public.journal_entries
 for each row execute function public.set_updated_at();
 
 create table if not exists public.xp_events (
@@ -382,7 +373,7 @@ begin
     (new.id, 'habit_matrix', 2, 'wide'),
     (new.id, 'discipline_score', 3, 'compact'),
     (new.id, 'weekly_chart', 4, 'full'),
-    (new.id, 'journal_prompt', 5, 'wide'),
+    (new.id, 'daily_objectives', 5, 'wide'),
     (new.id, 'social_rank', 6, 'compact')
   on conflict (user_id, widget_key) do nothing;
 
@@ -436,6 +427,98 @@ as $$
     else 35
   end;
 $$;
+
+alter table public.profiles
+  add column if not exists language public.app_language not null default 'en';
+
+alter table public.habits
+  add column if not exists difficulty public.difficulty_level not null default 'standard';
+
+alter table public.goals
+  add column if not exists difficulty public.difficulty_level not null default 'standard';
+
+update public.dashboard_widgets
+set widget_key = 'daily_objectives'
+where widget_key = 'journal_prompt';
+
+create or replace function public.habit_xp_for_difficulty(p_difficulty public.difficulty_level)
+returns integer
+language sql
+immutable
+as $$
+  select round(public.difficulty_xp(p_difficulty) * 0.62)::integer;
+$$;
+
+create or replace function public.penalty_xp_for_difficulty(p_difficulty public.difficulty_level)
+returns integer
+language sql
+immutable
+as $$
+  select case p_difficulty
+    when 'trivial' then 2
+    when 'standard' then 5
+    when 'demanding' then 8
+    when 'heroic' then 12
+    else 5
+  end;
+$$;
+
+create or replace function public.goal_xp_for_difficulty(
+  p_difficulty public.difficulty_level,
+  p_period public.goal_period
+)
+returns integer
+language sql
+immutable
+as $$
+  select round(public.difficulty_xp(p_difficulty) * case when p_period = 'monthly' then 5.2 else 2.1 end)::integer;
+$$;
+
+create or replace function public.set_task_reward_from_difficulty()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.xp_reward := public.difficulty_xp(new.difficulty);
+  return new;
+end;
+$$;
+
+create or replace function public.set_habit_reward_from_difficulty()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.base_xp := public.habit_xp_for_difficulty(new.difficulty);
+  new.penalty_xp := public.penalty_xp_for_difficulty(new.difficulty);
+  return new;
+end;
+$$;
+
+create or replace function public.set_goal_reward_from_difficulty()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.xp_reward := public.goal_xp_for_difficulty(new.difficulty, new.period);
+  return new;
+end;
+$$;
+
+drop trigger if exists tasks_set_reward_from_difficulty on public.tasks;
+create trigger tasks_set_reward_from_difficulty
+before insert or update on public.tasks
+for each row execute function public.set_task_reward_from_difficulty();
+
+drop trigger if exists habits_set_reward_from_difficulty on public.habits;
+create trigger habits_set_reward_from_difficulty
+before insert or update on public.habits
+for each row execute function public.set_habit_reward_from_difficulty();
+
+drop trigger if exists goals_set_reward_from_difficulty on public.goals;
+create trigger goals_set_reward_from_difficulty
+before insert or update on public.goals
+for each row execute function public.set_goal_reward_from_difficulty();
 
 create or replace function public.protect_profile_progress_fields()
 returns trigger
@@ -733,7 +816,7 @@ begin
   if v_new_count >= v_habit.target_count then
     v_streak := public.calculate_habit_streak(p_habit_id, p_log_date - 1) + 1;
     v_bonus := least(25, floor(v_streak / 3.0)::integer * 5);
-    v_amount := v_habit.base_xp + v_bonus;
+    v_amount := public.habit_xp_for_difficulty(v_habit.difficulty) + v_bonus;
 
     update public.habit_logs
     set completed_at = now(), xp_awarded = v_amount
@@ -750,7 +833,7 @@ begin
     perform set_config('app.progress_write', 'off', true);
 
     select * into v_event
-    from public.award_xp(auth.uid(), v_amount, 'habit', p_habit_id, 'Habit completed', jsonb_build_object('streak', v_streak, 'bonus', v_bonus, 'logDate', p_log_date));
+    from public.award_xp(auth.uid(), v_amount, 'habit', p_habit_id, 'Habit completed', jsonb_build_object('streak', v_streak, 'bonus', v_bonus, 'logDate', p_log_date, 'difficulty', v_habit.difficulty));
 
     return jsonb_build_object('completed', true, 'xpAwarded', v_amount, 'streak', v_streak, 'eventId', v_event.id);
   end if;
@@ -768,6 +851,7 @@ as $$
 declare
   v_goal public.goals;
   v_event public.xp_events;
+  v_amount integer;
 begin
   select * into v_goal
   from public.goals
@@ -780,18 +864,20 @@ begin
     raise exception 'Goal not found.';
   end if;
 
+  v_amount := public.goal_xp_for_difficulty(v_goal.difficulty, v_goal.period);
+
   if v_goal.completed_at is not null then
-    return jsonb_build_object('alreadyCompleted', true, 'xpAwarded', v_goal.xp_reward);
+    return jsonb_build_object('alreadyCompleted', true, 'xpAwarded', v_amount);
   end if;
 
   update public.goals
-  set completed_at = now(), current_value = greatest(current_value, target_value)
+  set completed_at = now(), current_value = greatest(current_value, target_value), xp_reward = v_amount
   where id = p_goal_id;
 
   select * into v_event
-  from public.award_xp(auth.uid(), v_goal.xp_reward, 'goal', p_goal_id, initcap(v_goal.period::text) || ' goal completed', jsonb_build_object('period', v_goal.period));
+  from public.award_xp(auth.uid(), v_amount, 'goal', p_goal_id, initcap(v_goal.period::text) || ' goal completed', jsonb_build_object('period', v_goal.period, 'difficulty', v_goal.difficulty));
 
-  return jsonb_build_object('alreadyCompleted', false, 'xpAwarded', v_goal.xp_reward, 'eventId', v_event.id);
+  return jsonb_build_object('alreadyCompleted', false, 'xpAwarded', v_amount, 'eventId', v_event.id);
 end;
 $$;
 
@@ -830,7 +916,7 @@ begin
         and source_id = v_habit.id
         and metadata->>'date' = p_review_date::text
     ) then
-      v_penalty := -least(15, greatest(1, v_habit.penalty_xp));
+      v_penalty := -least(15, greatest(1, public.penalty_xp_for_difficulty(v_habit.difficulty)));
       perform public.award_xp(auth.uid(), v_penalty, 'habit_penalty', v_habit.id, 'Missed important habit', jsonb_build_object('date', p_review_date));
       v_count := v_count + 1;
 
@@ -1016,7 +1102,6 @@ alter table public.task_logs enable row level security;
 alter table public.habits enable row level security;
 alter table public.habit_logs enable row level security;
 alter table public.goals enable row level security;
-alter table public.journal_entries enable row level security;
 alter table public.xp_events enable row level security;
 alter table public.level_history enable row level security;
 alter table public.achievements enable row level security;
@@ -1080,15 +1165,6 @@ create policy "Users update own goals"
 on public.goals for update using (user_id = auth.uid()) with check (user_id = auth.uid());
 create policy "Users delete own goals"
 on public.goals for delete using (user_id = auth.uid());
-
-create policy "Users read own journal"
-on public.journal_entries for select using (user_id = auth.uid());
-create policy "Users create own journal"
-on public.journal_entries for insert with check (user_id = auth.uid());
-create policy "Users update own journal"
-on public.journal_entries for update using (user_id = auth.uid()) with check (user_id = auth.uid());
-create policy "Users delete own journal"
-on public.journal_entries for delete using (user_id = auth.uid());
 
 create policy "Users read own XP events"
 on public.xp_events for select using (user_id = auth.uid());

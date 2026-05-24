@@ -3,7 +3,7 @@
 ## Frontend
 
 - `app/page.tsx` renders the full application.
-- `components/LifeOSApp.tsx` contains the mobile-first interface, views, modals, charts, and controls.
+- `components/LifeOSApp.tsx` contains the mobile-first interface, views, modals, charts, language switching, and controls.
 - `contexts/AuthProvider.tsx` manages Supabase authentication.
 - `contexts/LifeDataProvider.tsx` centralizes syncing, CRUD actions, reminders, themes, import/export, social actions, and cached offline reads.
 
@@ -19,12 +19,11 @@ Supabase provides the full backend:
 ## Core Tables
 
 - `profiles`: user identity, theme, XP, level, discipline score, public profile settings
-- `tasks`, `task_logs`: quest definitions and completion history
+- `tasks`, `task_logs`: daily objectives, recurring quests, reminders, and completion history
 - `habits`, `habit_logs`: recurring rituals, streak settings, completion history
 - `goals`: weekly and monthly goals
 - `xp_events`, `level_history`: progression timeline
 - `achievements`, `user_achievements`: milestones
-- `journal_entries`: planning, reflections, notes
 - `friendships`, `guilds`, `guild_members`: social layer
 - `reminders`, `notification_events`, `push_subscriptions`: notification system
 - `dashboard_widgets`, `templates`, `categories`: customization
@@ -35,8 +34,8 @@ Supabase provides the full backend:
 - Standard quest: 35 XP
 - Demanding quest: 60 XP
 - Heroic quest: 95 XP
-- Habit XP is user-configurable, with capped streak bonuses.
-- Weekly and monthly goals have larger configurable rewards.
+- Habit XP is calculated from difficulty, with capped streak bonuses.
+- Weekly and monthly goals have larger rewards calculated from difficulty.
 - Missed important habits and hard missed quests apply light XP penalties.
 
 Levels use a curved formula so early progress feels rewarding while long-term growth stays meaningful:

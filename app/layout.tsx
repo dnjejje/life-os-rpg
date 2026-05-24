@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Life OS RPG",
-  description: "A premium self-improvement operating system with quests, habits, XP, streaks, journal, social guilds, and PWA notifications.",
+  description: "A premium self-improvement operating system with daily objectives, habits, XP, streaks, social guilds, and PWA notifications.",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,

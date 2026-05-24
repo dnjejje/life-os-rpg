@@ -10,7 +10,6 @@ import type {
   DashboardWidget,
   Goal,
   Habit,
-  JournalEntry,
   LifeData,
   Profile,
   Reminder,
@@ -19,7 +18,7 @@ import type {
   UpsertHabitInput,
   UpsertTaskInput
 } from "@/lib/types";
-import { difficultyRewards } from "@/lib/xp";
+import { difficultyRewards, goalXpForDifficulty, habitXpForDifficulty, penaltyForDifficulty } from "@/lib/xp";
 import { downloadJson, safeJsonParse, todayKey } from "@/lib/utils";
 
 type Notice = {
@@ -34,7 +33,7 @@ type LifeDataContextValue = LifeData & {
   clearNotice: () => void;
   createCategory: (name: string, color: string, icon: string) => Promise<void>;
   deleteCategory: (id: string) => Promise<void>;
-  upsertTask: (input: UpsertTaskInput) => Promise<void>;
+  upsertTask: (input: UpsertTaskInput) => Promise<string | null>;
   completeTask: (id: string, occurrenceDate?: string) => Promise<void>;
   archiveTask: (id: string) => Promise<void>;
   duplicateTask: (taskId: string) => Promise<void>;
@@ -46,7 +45,6 @@ type LifeDataContextValue = LifeData & {
   updateGoalProgress: (goalId: string, currentValue: number) => Promise<void>;
   completeGoal: (goalId: string) => Promise<void>;
   archiveGoal: (goalId: string) => Promise<void>;
-  saveJournal: (entry: Partial<JournalEntry> & { entry_date: string }) => Promise<void>;
   updateProfile: (patch: Partial<Profile>) => Promise<void>;
   changeTheme: (theme: ThemeId) => Promise<void>;
   upsertReminder: (reminder: Partial<Reminder> & Pick<Reminder, "title" | "schedule">) => Promise<void>;
@@ -75,7 +73,6 @@ const initialData: LifeData = {
   habits: [],
   habitLogs: [],
   goals: [],
-  journalEntries: [],
   xpEvents: [],
   levelHistory: [],
   achievements: [],
@@ -132,7 +129,6 @@ export function LifeDataProvider({ children }: { children: React.ReactNode }) {
         habits,
         habitLogs,
         goals,
-        journalEntries,
         xpEvents,
         levelHistory,
         achievements,
@@ -150,7 +146,6 @@ export function LifeDataProvider({ children }: { children: React.ReactNode }) {
         supabase.from("habits").select("*").is("archived_at", null).order("created_at", { ascending: false }),
         supabase.from("habit_logs").select("*").gte("log_date", since).order("log_date", { ascending: false }),
         supabase.from("goals").select("*").is("archived_at", null).order("starts_on", { ascending: false }),
-        supabase.from("journal_entries").select("*").gte("entry_date", since).order("entry_date", { ascending: false }),
         supabase.from("xp_events").select("*").order("created_at", { ascending: false }).limit(120),
         supabase.from("level_history").select("*").order("level", { ascending: true }),
         supabase.from("user_achievements").select("*, achievements(*)").order("unlocked_at", { ascending: false }),
@@ -170,7 +165,6 @@ export function LifeDataProvider({ children }: { children: React.ReactNode }) {
         habits.error,
         habitLogs.error,
         goals.error,
-        journalEntries.error,
         xpEvents.error,
         levelHistory.error,
         achievements.error,
@@ -192,7 +186,6 @@ export function LifeDataProvider({ children }: { children: React.ReactNode }) {
         habits: (habits.data || []) as Habit[],
         habitLogs: (habitLogs.data || []) as LifeData["habitLogs"],
         goals: (goals.data || []) as Goal[],
-        journalEntries: (journalEntries.data || []) as JournalEntry[],
         xpEvents: (xpEvents.data || []) as LifeData["xpEvents"],
         levelHistory: (levelHistory.data || []) as LifeData["levelHistory"],
         achievements: (achievements.data || []) as LifeData["achievements"],
@@ -210,6 +203,7 @@ export function LifeDataProvider({ children }: { children: React.ReactNode }) {
       if (nextData.profile?.theme) {
         applyTheme(nextData.profile.theme);
       }
+      document.documentElement.lang = nextData.profile?.language || "en";
 
       const reviewKey = `life-os-review:${user.id}:${format(subDays(new Date(), 1), "yyyy-MM-dd")}`;
       if (!localStorage.getItem(reviewKey)) {
@@ -281,26 +275,30 @@ export function LifeDataProvider({ children }: { children: React.ReactNode }) {
 
   const upsertTask = useCallback(
     async (input: UpsertTaskInput) => {
+      let savedId: string | null = input.id || null;
       await mutate(async () => {
         const ready = ensureReady();
+        const difficulty = input.difficulty || "standard";
         const payload = {
           user_id: ready.user.id,
           title: input.title,
           description: input.description || null,
-          difficulty: input.difficulty,
+          difficulty,
           category_id: input.category_id || null,
           deadline_at: input.deadline_at || null,
           recurrence_rule: input.recurrence_rule?.frequency === "none" ? null : input.recurrence_rule || null,
-          xp_reward: difficultyRewards[input.difficulty].xp,
+          xp_reward: difficultyRewards[difficulty].xp,
           is_pinned: Boolean(input.is_pinned)
         };
 
         const response = input.id
-          ? await ready.supabase.from("tasks").update(payload).eq("id", input.id)
-          : await ready.supabase.from("tasks").insert(payload);
+          ? await ready.supabase.from("tasks").update(payload).eq("id", input.id).select("id").single()
+          : await ready.supabase.from("tasks").insert(payload).select("id").single();
 
         if (response.error) throw response.error;
+        savedId = response.data?.id || savedId;
       }, input.id ? "Quest updated." : "Quest created.");
+      return savedId;
     },
     [ensureReady, mutate]
   );
@@ -348,16 +346,18 @@ export function LifeDataProvider({ children }: { children: React.ReactNode }) {
     async (input: UpsertHabitInput) => {
       await mutate(async () => {
         const ready = ensureReady();
+        const difficulty = input.difficulty || "standard";
         const payload = {
           user_id: ready.user.id,
           title: input.title,
           description: input.description || null,
           category_id: input.category_id || null,
           schedule: input.schedule,
+          difficulty,
           reminder_times: input.reminder_times || [],
           target_count: input.target_count || 1,
-          base_xp: input.base_xp || 18,
-          penalty_xp: input.penalty_xp ?? 6,
+          base_xp: habitXpForDifficulty(difficulty),
+          penalty_xp: penaltyForDifficulty(difficulty),
           is_important: Boolean(input.is_important),
           streak_rule: input.streak_rule || { graceDays: 0, resetOnMiss: true }
         };
@@ -403,10 +403,9 @@ export function LifeDataProvider({ children }: { children: React.ReactNode }) {
         description: habit.description,
         category_id: habit.category_id,
         schedule: habit.schedule,
+        difficulty: habit.difficulty || "standard",
         reminder_times: habit.reminder_times,
         target_count: habit.target_count,
-        base_xp: habit.base_xp,
-        penalty_xp: habit.penalty_xp,
         is_important: habit.is_important,
         streak_rule: habit.streak_rule
       });
@@ -426,11 +425,12 @@ export function LifeDataProvider({ children }: { children: React.ReactNode }) {
           title: goal.title,
           description: goal.description || null,
           period: goal.period,
+          difficulty: goal.difficulty || "standard",
           starts_on: startsOn,
           ends_on: endsOn,
           target_value: goal.target_value || 1,
           current_value: goal.current_value || 0,
-          xp_reward: goal.xp_reward || (goal.period === "weekly" ? 120 : 350),
+          xp_reward: goalXpForDifficulty(goal.difficulty || "standard", goal.period),
           is_pinned: Boolean(goal.is_pinned)
         };
 
@@ -472,25 +472,6 @@ export function LifeDataProvider({ children }: { children: React.ReactNode }) {
         const { error } = await supabase.from("goals").update({ archived_at: new Date().toISOString() }).eq("id", goalId);
         if (error) throw error;
       }, "Goal archived.");
-    },
-    [ensureReady, mutate]
-  );
-
-  const saveJournal = useCallback(
-    async (entry: Partial<JournalEntry> & { entry_date: string }) => {
-      await mutate(async () => {
-        const ready = ensureReady();
-        const { error } = await ready.supabase.from("journal_entries").upsert({
-          user_id: ready.user.id,
-          entry_date: entry.entry_date,
-          morning_plan: entry.morning_plan || null,
-          reflection: entry.reflection || null,
-          notes: entry.notes || null,
-          mood: entry.mood || null,
-          focus_score: entry.focus_score || null
-        }, { onConflict: "user_id,entry_date" });
-        if (error) throw error;
-      }, "Journal saved.");
     },
     [ensureReady, mutate]
   );
@@ -669,7 +650,6 @@ export function LifeDataProvider({ children }: { children: React.ReactNode }) {
       tasks: data.tasks,
       habits: data.habits,
       goals: data.goals,
-      journalEntries: data.journalEntries,
       reminders: data.reminders,
       templates: data.templates,
       widgets: data.widgets
@@ -693,7 +673,6 @@ export function LifeDataProvider({ children }: { children: React.ReactNode }) {
           ["tasks", addUser(imported.tasks as unknown as Record<string, unknown>[])],
           ["habits", addUser(imported.habits as unknown as Record<string, unknown>[])],
           ["goals", addUser(imported.goals as unknown as Record<string, unknown>[])],
-          ["journal_entries", addUser(imported.journalEntries as unknown as Record<string, unknown>[])],
           ["reminders", addUser(imported.reminders as unknown as Record<string, unknown>[])],
           ["templates", addUser(imported.templates as unknown as Record<string, unknown>[])]
         ] as const;
@@ -817,7 +796,6 @@ export function LifeDataProvider({ children }: { children: React.ReactNode }) {
       updateGoalProgress,
       completeGoal,
       archiveGoal,
-      saveJournal,
       updateProfile,
       changeTheme,
       upsertReminder,
@@ -865,7 +843,6 @@ export function LifeDataProvider({ children }: { children: React.ReactNode }) {
       moveWidget,
       notice,
       refresh,
-      saveJournal,
       saveTemplate,
       sendFriendRequest,
       sendTestNotification,
